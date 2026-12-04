@@ -87,7 +87,14 @@ class Agente_v3:
     sequência otimizada de ações para sair de (0,0), pegar o ouro e retornar a (0,0).
     """
 
-    def __init__(self, n=4, tam_populacao=120, geracoes=250, taxa_cruzamento=0.80, taxa_mutacao=0.05):
+    def __init__(
+        self,
+        n=4,
+        tam_populacao=50,
+        geracoes=1000,
+        taxa_cruzamento=0.85,
+        taxa_mutacao=0.05,
+    ):
         if n <= 3:
             raise ValueError("A dimensão n deve ser maior que 3.")
         self.n = n
@@ -121,6 +128,14 @@ class Agente_v3:
     def virar_direita(self, DIRECOES=DIRECOES):
         indice = DIRECOES.index(self.direcao)
         self.direcao = DIRECOES[(indice + 1) % 4]
+
+    def virar_randomico(self, DIRECOES=DIRECOES):
+        escolha = random.choice(["esquerda", "direita"])
+        if escolha == "esquerda":
+            self.virar_esquerda(DIRECOES)
+        else:
+            self.virar_direita(DIRECOES)
+        print(f"→ Virou para {escolha}")
 
     def avancar(self, TAMANHO=None, MOVIMENTOS=MOVIMENTOS):
         limite = TAMANHO if TAMANHO is not None else self.n

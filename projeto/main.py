@@ -24,7 +24,6 @@ MUNDO = mapa.gerar_mapa(TAMANHO, INICIO)
 
 AGENTE = agente_v3.Agente_v3()
 
-
 # ==================================================
 # SIMULAÇÃO
 # ==================================================
