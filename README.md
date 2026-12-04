@@ -61,12 +61,13 @@ Para validar a escalabilidade e a eficiência de cada abordagem, os agentes (`v.
 
 ```text
 ├── ambiente/          <-- Gerador aleatório de ambientes do Mundo de Wumpus (Etapa 1)
-├── agentes/
-│   ├── v1_reativo_simples/ <-- Implementação do Agente Reativo sem memória (Etapa 2)
-│   ├── v2_reativo_modelo/  <-- Implementação do Agente com memória e inferência (Etapa 3)
-│   └── v3_algoritmo_genetico/ <-- Implementação do Agente Evolutivo via AG (Etapa 4)
-├── experimentos/ <-- Scripts de execução (30x por mapa), logs e gráficos de Fitness (Etapa 5)
 ├── atividades/ <-- Material gerado nas atividades avaliativas
 ├── aulas/ 		<-- Materiais da disciplina
 ├── projeto/ 	<-- Projeto de agentes desenvolvidos nas atividades avaliativas
+├── agentes/
+│   ├── agente_v1.py (modelo reativo simples)/ <-- Implementação do Agente Reativo sem memória (Etapa 2)
+│   ├── agente_v2.py (modelo reativo)/  <-- Implementação do Agente com memória e inferência (Etapa 3)
+│   ├── agente_v3.py (algoritmo genetico)/ <-- Implementação do Agente Evolutivo via AG (Etapa 4)
+│   ├── avaliar_agentes.py/ <-- Scripts de execução (30x por mapa), logs
+│   └── gerar_graficos.py/ <-- Gerar gráficos de Fitness (Etapa 5)
 └── README.m

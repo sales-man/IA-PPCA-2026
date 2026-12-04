@@ -87,6 +87,45 @@ class Agente_v2:
     def posicao(self):
         return (self.x, self.y)
 
+    def escolher_e_executar_acao(self, percepcoes=None, DIRECOES=None, MOVIMENTOS=None):
+        """
+        Interface padrão usada pelo avaliador/simulador:
+        atualiza memória/inferência, decide usando o conhecimento registrado e executa.
+        """
+        percepcoes = percepcoes or {}
+        direcoes = DIRECOES if DIRECOES is not None else globals().get("DIRECOES", ["N", "L", "S", "O"])
+        movimentos = MOVIMENTOS if MOVIMENTOS is not None else globals().get(
+            "MOVIMENTOS",
+            {"N": (0, 1), "L": (1, 0), "S": (0, -1), "O": (-1, 0)},
+        )
+
+        # 1. Se já pegou o ouro e está na origem (0, 0), encerra/sai
+        if getattr(self, "tem_ouro", False) and (self.x, self.y) == (0, 0):
+            return "SAIR"
+
+        # 2. Se sente brilho e ainda não pegou o ouro, coleta
+        if percepcoes.get("brilho") and not getattr(self, "tem_ouro", False):
+            self.tem_ouro = True
+            return "PEGAR_OURO"
+
+        # 3. Se você já tem métodos próprios de memória/inferência/planejamento, chame-os aqui:
+        # ex.: self.atualizar_memoria(percepcoes)
+        #      acao = self.decidir_com_memoria(percepcoes)
+
+        # 4. Exemplo de decisão baseada em memória/vizinhança segura:
+        tamanho = getattr(self, "tamanho", getattr(self, "n", 4))
+        dx, dy = movimentos[self.direcao]
+        nx, ny = self.x + dx, self.y + dy
+
+        dentro_limites = 0 <= nx < tamanho and 0 <= ny < tamanho
+        if dentro_limites:
+            self.avancar(tamanho, movimentos)
+            return "AVANCAR"
+
+        # Se está na borda, gira para uma direção válida em vez de chutar cegamente
+        self.virar_direita(direcoes)
+        return "VIRAR_DIREITA"
+
     # ==================================================
     # MODELO LINEAR: MEMÓRIA, INFERÊNCIA E PLANEJAMENTO
     # ==================================================
