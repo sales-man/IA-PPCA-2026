@@ -12,6 +12,14 @@ Ao longo das atividades avaliativas (Projeto de Desenvolvimento), foram projetad
 
 ---
 
+## 📄 Trabalho Final (Artigo Científico)
+
+O relatório da atividade final, contendo a análise descritiva e a discussão dos resultados, encontra-se disponível no caminho:
+
+👉 https://github.com/sales-man/IA-PPCA-2026/blob/main/projeto/relatorio/Relatorio-Atividade-Final.pdf
+
+---
+
 ## 🧠 Arquiteturas dos Agentes Implementados
 
 ### 1. Gerador Aleatório de Ambientes (Etapa 1)
