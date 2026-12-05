@@ -116,24 +116,23 @@ def executar(versao=VERSAO_AGENTE, tamanho=TAMANHO, passos=PASSOS):
         pos = agente.posicao()
 
         print("=" * 40)
-        print(f"Passo {passo + 1}")
-        print(f"Posição: {pos}")
-        print(f"Direção: {agente.direcao}")
+        print(f"Passo {passo + 1} | Posição: {pos} | Direção: {agente.direcao} | Ouro: {agente.tem_ouro} | Flecha: {agente.flecha}")
 
         pocos_set = set(mundo.get("pocos", []))
         if pos in pocos_set:
             print("☠ Caiu em um poço!")
+            mapa.mostrar_mapa(mundo, tamanho, agente)
             break
 
         if wumpus_vivo and pos == mundo.get("wumpus"):
             print("☠ Encontrou o Wumpus!")
+            mapa.mostrar_mapa(mundo, tamanho, agente)
             break
 
         percepcoes_lista = mapa.obter_percepcoes(pos, mundo, tamanho, wumpus_vivo=wumpus_vivo)
         percepcoes_map = _percepcoes_dict(percepcoes_lista)
         print("Percepções:", percepcoes_lista)
 
-        # Coleta o ouro se estiver na célula e ainda não tiver coletado
         if "brilho" in percepcoes_lista and not agente.tem_ouro:
             print("✓ Ouro coletado!")
             agente.tem_ouro = True
@@ -141,14 +140,11 @@ def executar(versao=VERSAO_AGENTE, tamanho=TAMANHO, passos=PASSOS):
             mapa.mostrar_mapa(mundo, tamanho, agente)
             continue
 
-        # Se já tem o ouro e voltou para a posição inicial, conclui a missão
         if agente.tem_ouro and pos == INICIO:
             print("🏆 Retornou ao início com o ouro! Missão concluída!")
+            mapa.mostrar_mapa(mundo, tamanho, agente)
             break
 
-        # -----------------------------
-        # REGRAS / EXECUÇÃO POR VERSÃO
-        # -----------------------------
         if versao == "v1":
             if "fedor" in percepcoes_lista and agente.flecha:
                 wumpus_vivo = _atirar_flecha(agente, mundo, tamanho, wumpus_vivo)
@@ -170,11 +166,13 @@ def executar(versao=VERSAO_AGENTE, tamanho=TAMANHO, passos=PASSOS):
             if acao == "ATIRAR_FLECHA":
                 wumpus_vivo = _atirar_flecha(agente, mundo, tamanho, wumpus_vivo)
             elif acao == "SAIR":
+                mapa.mostrar_mapa(mundo, tamanho, agente)
                 break
 
         elif versao == "v3":
             if cursor_v3 >= len(plano_v3):
                 print("→ Fim do plano genético")
+                mapa.mostrar_mapa(mundo, tamanho, agente)
                 break
 
             gene = plano_v3[cursor_v3]

@@ -98,3 +98,71 @@ class Agente_v1:
         if r < 0.75:
             return "VIRAR_ESQUERDA"
         return "VIRAR_DIREITA"
+
+if __name__ == "__main__":
+    import mapa
+
+    tamanho = 5
+    inicio = (0, 0)
+    mundo = mapa.gerar_mapa(tamanho, inicio)
+    agente = Agente_v1(tamanho=tamanho)
+    wumpus_vivo = True
+
+    print(f"MUNDO DE WUMPUS ({tamanho}x{tamanho}) | Agente_v1")
+    mapa.mostrar_mapa(mundo, tamanho, agente)
+
+    for passo in range(1, 51):
+        pos = agente.posicao()
+        print("=" * 40)
+        print(f"Passo {passo} | Posição: {pos} | Direção: {agente.direcao} | Ouro: {agente.tem_ouro} | Flecha: {agente.flecha}")
+
+        if pos in set(mundo["pocos"]):
+            print("☠ Caiu em um poço!")
+            mapa.mostrar_mapa(mundo, tamanho, agente)
+            break
+
+        if wumpus_vivo and pos == mundo["wumpus"]:
+            print("☠ Encontrou o Wumpus!")
+            mapa.mostrar_mapa(mundo, tamanho, agente)
+            break
+
+        percepcoes = mapa.obter_percepcoes(pos, mundo, tamanho, wumpus_vivo=wumpus_vivo)
+        print("Percepções:", percepcoes)
+
+        if "brilho" in percepcoes and not agente.tem_ouro:
+            print("✓ Ouro coletado!")
+            agente.tem_ouro = True
+            mundo["ouro"] = None
+            mapa.mostrar_mapa(mundo, tamanho, agente)
+            continue
+
+        if agente.tem_ouro and pos == inicio:
+            print("🏆 Retornou ao início com o ouro! Missão concluída!")
+            mapa.mostrar_mapa(mundo, tamanho, agente)
+            break
+
+        if "fedor" in percepcoes and agente.flecha:
+            agente.flecha = False
+            print("→ Atirou a flecha")
+            dx, dy = MOVIMENTOS_PADRAO[agente.direcao]
+            fx, fy = pos[0] + dx, pos[1] + dy
+            while 0 <= fx < tamanho and 0 <= fy < tamanho:
+                if wumpus_vivo and (fx, fy) == mundo["wumpus"]:
+                    wumpus_vivo = False
+                    print("✓ Wumpus eliminado!")
+                    break
+                fx += dx
+                fy += dy
+        elif "brisa" in percepcoes:
+            escolha = agente.virar_randomico()
+            print(f"→ Sentiu brisa, virou para {escolha}")
+            if agente.avancar(tamanho, MOVIMENTOS_PADRAO):
+                print("→ Avançou após mudar direção")
+        else:
+            if agente.avancar(tamanho, MOVIMENTOS_PADRAO):
+                print("→ Avançou")
+            else:
+                escolha = agente.virar_randomico()
+                print(f"→ Impacto na parede, virou para {escolha}")
+
+        mapa.mostrar_mapa(mundo, tamanho, agente)

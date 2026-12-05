@@ -397,13 +397,80 @@ class Agente_v3:
 
 
 if __name__ == "__main__":
-    ambiente = AmbienteWumpus(n=5, prob_poco=0.15, seed=42)
-    print(f"Mapa 5x5 | Ouro: {ambiente.ouro} | Wumpus: {ambiente.wumpus} | Poços: {ambiente.pocos}")
+    import mapa
 
-    agente = Agente_v3(n=5, tam_populacao=50, geracoes=300)
+    tamanho = 5
+    inicio = (0, 0)
+    mundo = mapa.gerar_mapa(tamanho, inicio)
+
+    ambiente = AmbienteWumpus(n=tamanho)
+    ambiente.pocos = set(mundo["pocos"])
+    ambiente.wumpus = mundo["wumpus"]
+    ambiente.ouro = mundo["ouro"]
+
+    agente = Agente_v3(n=tamanho, tam_populacao=50, geracoes=300)
     _, melhor_fit = agente.treinar(ambiente)
-    resultado = agente.executar_melhor_plano(ambiente)
 
-    print(f"Melhor Fitness: {melhor_fit:.2f}")
-    print(f"Status: {resultado['sucesso']} ({resultado['motivo']})")
-    print(f"Trajetória: {resultado['trajetoria']}")
+    print(f"MUNDO DE WUMPUS ({tamanho}x{tamanho}) | Agente_v3 | Melhor Fitness: {melhor_fit:.2f}")
+    mapa.mostrar_mapa(mundo, tamanho, agente)
+
+    wumpus_vivo = True
+    for passo, gene in enumerate(agente.melhor_cromossomo, start=1):
+        nome = ACOES_NOMES.get(gene, "AVANCAR")
+        pos_antes = agente.posicao()
+
+        print("=" * 40)
+        print(
+            f"Passo {passo} | Ação: {nome} | Posição: {pos_antes} | "
+            f"Direção: {agente.direcao} | Ouro: {agente.tem_ouro} | Flecha: {agente.flecha}"
+        )
+
+        if nome == "AVANCAR":
+            if agente.avancar(tamanho, MOVIMENTOS):
+                print(f"→ Avançou para {agente.posicao()}")
+            else:
+                print("→ Impacto na parede")
+        elif nome == "VIRAR_ESQUERDA":
+            agente.virar_esquerda()
+            print(f"→ Virou para esquerda (agora: {agente.direcao})")
+        elif nome == "VIRAR_DIREITA":
+            agente.virar_direita()
+            print(f"→ Virou para direita (agora: {agente.direcao})")
+        elif nome == "PEGAR_OURO":
+            if not agente.tem_ouro and agente.posicao() == mundo["ouro"]:
+                agente.tem_ouro = True
+                mundo["ouro"] = None
+                print("✓ Ouro coletado!")
+            else:
+                print("→ Tentou pegar ouro, mas não havia ouro aqui")
+        elif nome == "ATIRAR_FLECHA":
+            if agente.flecha:
+                agente.flecha = False
+                dx, dy = MOVIMENTOS[agente.direcao]
+                fx, fy = agente.x + dx, agente.y + dy
+                acertou = False
+                while 0 <= fx < tamanho and 0 <= fy < tamanho:
+                    if wumpus_vivo and (fx, fy) == mundo["wumpus"]:
+                        wumpus_vivo = False
+                        acertou = True
+                        print("✓ Wumpus eliminado!")
+                        break
+                    fx += dx
+                    fy += dy
+                if not acertou:
+                    print("→ Atirou a flecha sem acertar")
+            else:
+                print("→ Sem flecha disponível")
+
+        mapa.mostrar_mapa(mundo, tamanho, agente)
+
+        pos_atual = agente.posicao()
+        if pos_atual in set(mundo["pocos"]):
+            print("☠ Caiu em um poço!")
+            break
+        if wumpus_vivo and pos_atual == mundo["wumpus"]:
+            print("☠ Encontrou o Wumpus!")
+            break
+        if agente.tem_ouro and pos_atual == inicio:
+            print("🏆 Retornou ao início com o ouro! Missão cumprida!")
+            break

@@ -424,3 +424,58 @@ class Agente_v2:
         self.virar_direita(direcoes)
         self._giros_consecutivos += 1
         return "VIRAR_DIREITA"
+
+if __name__ == "__main__":
+    import mapa
+
+    tamanho = 5
+    inicio = (0, 0)
+    mundo = mapa.gerar_mapa(tamanho, inicio)
+    agente = Agente_v2(tamanho=tamanho)
+    wumpus_vivo = True
+
+    print(f"MUNDO DE WUMPUS ({tamanho}x{tamanho}) | Agente_v2")
+    mapa.mostrar_mapa(mundo, tamanho, agente)
+
+    for passo in range(1, 101):
+        pos = agente.posicao()
+        print("=" * 40)
+        print(f"Passo {passo} | Posição: {pos} | Direção: {agente.direcao} | Ouro: {agente.tem_ouro} | Flecha: {agente.flecha}")
+
+        if pos in set(mundo["pocos"]):
+            print("☠ Caiu em um poço!")
+            mapa.mostrar_mapa(mundo, tamanho, agente)
+            break
+
+        if wumpus_vivo and pos == mundo["wumpus"]:
+            print("☠ Encontrou o Wumpus!")
+            mapa.mostrar_mapa(mundo, tamanho, agente)
+            break
+
+        percepcoes = mapa.obter_percepcoes_dict(pos, mundo, tamanho, wumpus_vivo=wumpus_vivo)
+        print("Percepções:", percepcoes)
+
+        acao = agente.escolher_e_executar_acao(percepcoes, DIRECOES, MOVIMENTOS)
+        print(f"→ Ação v2: {acao}")
+
+        if acao == "PEGAR_OURO" and pos == mundo["ouro"]:
+            mundo["ouro"] = None
+            print("✓ Ouro coletado!")
+        elif acao == "ATIRAR_FLECHA" and agente.flecha:
+            agente.flecha = False
+            dx, dy = MOVIMENTOS[agente.direcao]
+            fx, fy = pos[0] + dx, pos[1] + dy
+            while 0 <= fx < tamanho and 0 <= fy < tamanho:
+                if wumpus_vivo and (fx, fy) == mundo["wumpus"]:
+                    wumpus_vivo = False
+                    agente.wumpus_vivo = False
+                    print("✓ Wumpus eliminado!")
+                    break
+                fx += dx
+                fy += dy
+        elif acao == "SAIR":
+            print("🏆 Missão encerrada!")
+            mapa.mostrar_mapa(mundo, tamanho, agente)
+            break
+
+        mapa.mostrar_mapa(mundo, tamanho, agente)
