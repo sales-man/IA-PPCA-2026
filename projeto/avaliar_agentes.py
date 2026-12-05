@@ -1,10 +1,13 @@
+from concurrent.futures import ProcessPoolExecutor
 import csv
 import importlib
 import inspect
+import os
 import random
 import statistics
 import time
-import copy
+
+import mapa
 
 DIRECOES = ["N", "L", "S", "O"]
 MOVIMENTOS = {
@@ -19,52 +22,38 @@ REPLICACOES = 30
 
 
 # ==================================================
-# AMBIENTE FIXO POR TAMANHO n
+# AMBIENTE FIXO POR TAMANHO n (BASEADO EM MAPA.PY)
 # ==================================================
 
 class CenarioWumpus:
     def __init__(self, n, pocos, wumpus, ouro):
         self.n = n
         self.pocos = set(pocos)
-        self.pocoes = self.pocos  # compatibilidade caso algum trecho use 'pocoes'
+        self.pocoes = self.pocos
         self.wumpus = wumpus
         self.ouro = ouro
         self.wumpus_vivo = True
 
-    def clonar(self):
-        return copy.deepcopy(self)
-
     def percepcoes(self, x, y, wumpus_vivo=None):
         vivo = self.wumpus_vivo if wumpus_vivo is None else wumpus_vivo
-        viz = [
-            (x + dx, y + dy)
-            for dx, dy in MOVIMENTOS.values()
-            if 0 <= x + dx < self.n and 0 <= y + dy < self.n
-        ]
-        return {
-            "brisa": any(v in self.pocos for v in viz),
-            "fedor": vivo and ((x, y) == self.wumpus or any(v == self.wumpus for v in viz)),
-            "brilho": (x, y) == self.ouro,
+        mundo_tmp = {
+            "pocos": self.pocos,
+            "wumpus": self.wumpus,
+            "ouro": self.ouro,
         }
+        return mapa.obter_percepcoes_dict((x, y), mundo_tmp, self.n, wumpus_vivo=vivo)
 
 
 def gerar_cenario_fixo(n, seed):
     rng = random.Random(seed)
-    zona_segura = {(0, 0), (0, 1), (1, 0)}
-    livres = [
-        (x, y)
-        for x in range(n)
-        for y in range(n)
-        if (x, y) not in zona_segura
-    ]
-    ouro = rng.choice(livres)
-    wumpus = rng.choice([c for c in livres if c != ouro])
     prob_poco = 0.12 if n <= 5 else 0.10
-    pocoes = {
-        c for c in livres
-        if c != ouro and c != wumpus and rng.random() < prob_poco
-    }
-    return CenarioWumpus(n, pocoes, wumpus, ouro)
+    dados = mapa.gerar_mapa(n, (0, 0), rng=rng, prob_poco=prob_poco)
+    return CenarioWumpus(
+        n=n,
+        pocos=dados["pocos"],
+        wumpus=dados["wumpus"],
+        ouro=dados["ouro"],
+    )
 
 
 # ==================================================
@@ -81,7 +70,7 @@ def _carregar_classe(nome_modulo, candidatos_classe):
     )
 
 
-def _instanciar_flexivel(cls, n, kwargs_ag):
+def _instanciar_flexivel(cls, n, kwargs_ag, rng=None):
     sig = inspect.signature(cls.__init__)
     params = sig.parameters
     kwargs = {}
@@ -92,6 +81,9 @@ def _instanciar_flexivel(cls, n, kwargs_ag):
         kwargs["tamanho"] = n
     elif "TAMANHO" in params:
         kwargs["TAMANHO"] = n
+
+    if rng is not None and "rng" in params:
+        kwargs["rng"] = rng
 
     mapeamento_ag = {
         "tam_populacao": ["tam_populacao", "tam_pop", "populacao", "tamanho_populacao"],
@@ -112,7 +104,6 @@ def _instanciar_flexivel(cls, n, kwargs_ag):
 
 def _chamar_avancar(agente, n):
     sig = inspect.signature(agente.avancar)
-    # Conta parâmetros posicionais além de self
     pos_params = [
         p for name, p in sig.parameters.items()
         if name != "self" and p.kind in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
@@ -155,10 +146,10 @@ class AdaptadorAgente:
 
         if versao == "v1":
             cls = _carregar_classe("agente_v1", ["Agente_v1", "AgenteV1"])
-            self.agente = _instanciar_flexivel(cls, n, {})
+            self.agente = _instanciar_flexivel(cls, n, {}, rng=rng)
         elif versao == "v2":
             cls = _carregar_classe("agente_v2", ["Agente_v2", "AgenteV2"])
-            self.agente = _instanciar_flexivel(cls, n, {})
+            self.agente = _instanciar_flexivel(cls, n, {}, rng=rng)
         elif versao == "v3":
             cls = _carregar_classe("agente_v3", ["Agente_v3", "AgenteV3"])
             self.agente = _instanciar_flexivel(
@@ -170,6 +161,7 @@ class AdaptadorAgente:
                     "taxa_cruzamento": 0.85,
                     "taxa_mutacao": 0.05,
                 },
+                rng=rng,
             )
             self._preparar_v3()
         else:
@@ -190,6 +182,9 @@ class AdaptadorAgente:
                 ag.treinar(self.cenario)
             else:
                 ag.treinar()
+
+        if hasattr(ag, "resetar_estado"):
+            ag.resetar_estado()
 
         for attr in ("melhor_cromossomo", "melhor_plano", "plano", "cromossomo"):
             if hasattr(ag, attr) and getattr(ag, attr):
@@ -225,19 +220,15 @@ class AdaptadorAgente:
         self.agente.flecha = valor
 
     def executar_passo_v2(self, perc, cenario, wumpus_vivo, ouro_no_mapa):
-        """
-        Executa diretamente escolher_e_executar_acao no Agente_v2 (que já move/gira o agente)
-        e calcula o impacto da ação no cenário.
-        """
         ag = self.agente
         if hasattr(ag, "escolher_e_executar_acao"):
-            acao = str(ag.escolher_e_executar_acao(perc)).upper()
+            acao = str(ag.escolher_e_executar_acao(perc, DIRECOES, MOVIMENTOS)).upper()
         elif hasattr(ag, "escolher_acao"):
             acao = str(ag.escolher_acao(perc)).upper()
         else:
             raise AttributeError("Agente_v2 não possui 'escolher_e_executar_acao'.")
 
-        delta = -1  # Custo por ação executada: -1
+        delta = -1
         morreu = False
         saiu = False
 
@@ -253,7 +244,9 @@ class AdaptadorAgente:
                 while 0 <= fx < self.n and 0 <= fy < self.n:
                     if wumpus_vivo and (fx, fy) == cenario.wumpus:
                         wumpus_vivo = False
-                        delta += 1000  # Matar o Wumpus: +1.000
+                        if hasattr(ag, "wumpus_vivo"):
+                            ag.wumpus_vivo = False
+                        delta += 1000
                         break
                     fx += dx
                     fy += dy
@@ -265,7 +258,7 @@ class AdaptadorAgente:
 
         if not morreu and (acao == "SAIR" or (self.tem_ouro and pos == (0, 0))):
             if self.tem_ouro and pos == (0, 0):
-                delta += 1000  # Sair da caverna (0,0) com o ouro: +1.000
+                delta += 1000
             saiu = True
 
         return delta, wumpus_vivo, ouro_no_mapa, morreu, saiu
@@ -302,7 +295,6 @@ def simular_uma_vez(versao, cenario, seed):
                 sucesso = adaptador.tem_ouro and ((adaptador.x, adaptador.y) == (0, 0))
                 break
         else:
-            # Lógica para v1 e v3
             if perc["brilho"] and not adaptador.tem_ouro:
                 acao = "PEGAR_OURO"
             elif adaptador.tem_ouro and (adaptador.x, adaptador.y) == (0, 0):
@@ -376,8 +368,15 @@ def simular_uma_vez(versao, cenario, seed):
     }
 
 
+def _rodar_replicacao(args):
+    versao, cenario, seed = args
+    return simular_uma_vez(versao, cenario, seed)
+
+
 def main():
     linhas_csv = []
+    max_workers = min(REPLICACOES, os.cpu_count() or 1)
+
     print(f"{'n':>3} | {'Agente':<4} | {'Sucesso (%)':>11} | {'Pont. Média':>11} | {'Ações Méd.':>10} | {'Tempo (s)':>9}")
     print("-" * 75)
 
@@ -385,10 +384,15 @@ def main():
         cenario = gerar_cenario_fixo(n=n, seed=1000 + n)
         for versao in ("v1", "v2", "v3"):
             t0 = time.perf_counter()
-            rodadas = [
-                simular_uma_vez(versao, cenario, seed=5000 + n * 100 + r)
+            tarefas = [
+                (versao, cenario, 5000 + n * 100 + r)
                 for r in range(REPLICACOES)
             ]
+            if versao == "v3" and max_workers > 1:
+                with ProcessPoolExecutor(max_workers=max_workers) as pool:
+                    rodadas = list(pool.map(_rodar_replicacao, tarefas))
+            else:
+                rodadas = [simular_uma_vez(*t) for t in tarefas]
             duracao = time.perf_counter() - t0
 
             sucesso_pct = 100.0 * statistics.mean(x["sucesso"] for x in rodadas)

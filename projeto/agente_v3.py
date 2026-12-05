@@ -50,14 +50,11 @@ class AmbienteWumpus:
             if (x, y) not in zona_segura
         ]
 
-        # Posiciona ouro
         self.ouro = self.rng.choice(candidatas)
 
-        # Posiciona Wumpus (não na mesma casa do ouro)
         candidatas_wumpus = [c for c in candidatas if c != self.ouro]
         self.wumpus = self.rng.choice(candidatas_wumpus)
 
-        # Posiciona poços (nunca no ouro nem no Wumpus)
         for c in candidatas:
             if c != self.ouro and c != self.wumpus:
                 if self.rng.random() < prob_poco:
@@ -83,8 +80,7 @@ class AmbienteWumpus:
 class Agente_v3:
     """
     Agente do Mundo de Wumpus com aprendizagem baseada em Algoritmos Genéticos.
-    Mantém a interface básica (posição, direção, ouro, flecha) e aprende uma
-    sequência otimizada de ações para sair de (0,0), pegar o ouro e retornar a (0,0).
+    Aprende uma sequência de ações para sair de (0, 0), pegar o ouro e retornar a (0, 0).
     """
 
     def __init__(
@@ -94,6 +90,7 @@ class Agente_v3:
         geracoes=1000,
         taxa_cruzamento=0.85,
         taxa_mutacao=0.05,
+        rng=None,
     ):
         if n <= 3:
             raise ValueError("A dimensão n deve ser maior que 3.")
@@ -102,9 +99,9 @@ class Agente_v3:
         self.geracoes = geracoes
         self.taxa_cruzamento = taxa_cruzamento
         self.taxa_mutacao = taxa_mutacao
-        self.tamanho_cromossomo = 4 * (n ** 2)
+        self.rng = rng if rng is not None else random
+        self.tamanho_cromossomo = min(4 * (n ** 2), 240)
 
-        # Estado de execução do agente (compatível com v1/v2)
         self.x = 0
         self.y = 0
         self.direcao = "L"
@@ -130,12 +127,12 @@ class Agente_v3:
         self.direcao = DIRECOES[(indice + 1) % 4]
 
     def virar_randomico(self, DIRECOES=DIRECOES):
-        escolha = random.choice(["esquerda", "direita"])
+        escolha = self.rng.choice(["esquerda", "direita"])
         if escolha == "esquerda":
             self.virar_esquerda(DIRECOES)
         else:
             self.virar_direita(DIRECOES)
-        print(f"→ Virou para {escolha}")
+        return escolha
 
     def avancar(self, TAMANHO=None, MOVIMENTOS=MOVIMENTOS):
         limite = TAMANHO if TAMANHO is not None else self.n
@@ -154,8 +151,7 @@ class Agente_v3:
     # ==================================================
 
     def _gerar_gene_aleatorio(self):
-        # Favorece locomoção (0,1,2) em relação a pegar/atirar (3,4)
-        return random.choices(
+        return self.rng.choices(
             [ACAO_AVANCAR, ACAO_ESQUERDA, ACAO_DIREITA, ACAO_PEGAR, ACAO_ATIRAR],
             weights=[0.45, 0.20, 0.20, 0.10, 0.05],
             k=1,
@@ -166,15 +162,22 @@ class Agente_v3:
 
     def avaliar_fitness(self, cromossomo, ambiente_base):
         """
-        Função de Avaliação (Fitness - Versão 3):
-        Simula o cromossomo no ambiente e pontua:
-        - Conclusão da missão: (0,0) -> ouro -> (0,0)
-        - Sobrevivência a poços e Wumpus
-        - Aproximação progressiva e exploração
-        - Eficiência de passos e uso da flecha
+        Avalia um cromossomo simulando sua execução em `ambiente_base` sem usar
+        deepcopy pesado a cada indivíduo.
         """
-        amb = ambiente_base.clonar()
-        self.resetar_estado()
+        n_grid = getattr(ambiente_base, "n", self.n)
+        pocos = getattr(ambiente_base, "pocos", set())
+        if not isinstance(pocos, set):
+            pocos = set(pocos)
+        wumpus_pos = getattr(ambiente_base, "wumpus", None)
+        ouro_pos = getattr(ambiente_base, "ouro", None)
+        wumpus_vivo = bool(getattr(ambiente_base, "wumpus_vivo", True))
+
+        x, y = 0, 0
+        direcao = "L"
+        tem_ouro = False
+        flecha = True
+        ouro_no_mapa = ouro_pos
 
         visitadas = {(0, 0)}
         penalidades = 0.0
@@ -189,50 +192,53 @@ class Agente_v3:
 
             if gene == ACAO_AVANCAR:
                 giros_consecutivos = 0
-                if not self.avancar():
-                    penalidades += 8.0  # bateu na parede
+                dx, dy = MOVIMENTOS[direcao]
+                nx, ny = x + dx, y + dy
+                if not (0 <= nx < n_grid and 0 <= ny < n_grid):
+                    penalidades += 8.0
                 else:
-                    visitadas.add((self.x, self.y))
-                    if (self.x, self.y) in amb.pocos:
+                    x, y = nx, ny
+                    visitadas.add((x, y))
+                    if (x, y) in pocos:
                         morreu = True
                         penalidades += 900.0
                         break
-                    if amb.wumpus_vivo and (self.x, self.y) == amb.wumpus:
+                    if wumpus_vivo and (x, y) == wumpus_pos:
                         morreu = True
                         penalidades += 900.0
                         break
 
             elif gene == ACAO_ESQUERDA:
-                self.virar_esquerda()
+                direcao = DIRECOES[(DIRECOES.index(direcao) - 1) % 4]
                 giros_consecutivos += 1
                 if giros_consecutivos > 2:
                     penalidades += 5.0
 
             elif gene == ACAO_DIREITA:
-                self.virar_direita()
+                direcao = DIRECOES[(DIRECOES.index(direcao) + 1) % 4]
                 giros_consecutivos += 1
                 if giros_consecutivos > 2:
                     penalidades += 5.0
 
             elif gene == ACAO_PEGAR:
                 giros_consecutivos = 0
-                if not self.tem_ouro and (self.x, self.y) == amb.ouro:
-                    self.tem_ouro = True
-                    amb.ouro = None
+                if not tem_ouro and ouro_no_mapa is not None and (x, y) == ouro_no_mapa:
+                    tem_ouro = True
+                    ouro_no_mapa = None
                     bonus_eventos += 600.0
                 else:
-                    penalidades += 6.0  # tentou pegar sem ouro na casa
+                    penalidades += 6.0
 
             elif gene == ACAO_ATIRAR:
                 giros_consecutivos = 0
-                if self.flecha:
-                    self.flecha = False
-                    dx, dy = MOVIMENTOS[self.direcao]
-                    fx, fy = self.x + dx, self.y + dy
+                if flecha:
+                    flecha = False
+                    dx, dy = MOVIMENTOS[direcao]
+                    fx, fy = x + dx, y + dy
                     acertou = False
-                    while 0 <= fx < self.n and 0 <= fy < self.n:
-                        if amb.wumpus_vivo and (fx, fy) == amb.wumpus:
-                            amb.wumpus_vivo = False
+                    while 0 <= fx < n_grid and 0 <= fy < n_grid:
+                        if wumpus_vivo and (fx, fy) == wumpus_pos:
+                            wumpus_vivo = False
                             acertou = True
                             break
                         fx += dx
@@ -240,24 +246,24 @@ class Agente_v3:
                     if acertou:
                         bonus_eventos += 250.0
                     else:
-                        penalidades += 15.0  # desperdiçou flecha
+                        penalidades += 15.0
                 else:
                     penalidades += 10.0
 
-            # Verifica condição de vitória: voltou a (0, 0) com o ouro
-            if self.tem_ouro and (self.x, self.y) == (0, 0):
+            if tem_ouro and (x, y) == (0, 0):
                 concluiu = True
                 bonus_eventos += 2000.0
                 break
 
-        # Recompensa de progresso espacial (gradiente contínuo)
-        dist_inicio = abs(self.x) + abs(self.y)
-        if self.tem_ouro:
-            progresso = 20.0 * (2 * self.n - dist_inicio)
+        dist_inicio = abs(x) + abs(y)
+        if tem_ouro:
+            progresso = 20.0 * (2 * n_grid - dist_inicio)
+        elif ouro_pos is not None:
+            ox, oy = ouro_pos
+            dist_ouro = abs(x - ox) + abs(y - oy)
+            progresso = 15.0 * (2 * n_grid - dist_ouro)
         else:
-            ox, oy = ambiente_base.ouro
-            dist_ouro = abs(self.x - ox) + abs(self.y - oy)
-            progresso = 15.0 * (2 * self.n - dist_ouro)
+            progresso = 0.0
 
         exploracao = 12.0 * len(visitadas)
         custo_passos = 1.5 * passos_executados
@@ -266,27 +272,26 @@ class Agente_v3:
         return fitness, concluiu, morreu
 
     def _selecionar_torneio(self, populacao_avaliada, k=3):
-        competidores = random.sample(populacao_avaliada, k)
+        competidores = self.rng.sample(populacao_avaliada, min(k, len(populacao_avaliada)))
         competidores.sort(key=lambda item: item[1], reverse=True)
         return list(competidores[0][0])
 
     def _cruzar_dois_pontos(self, pai1, pai2):
-        if random.random() > self.taxa_cruzamento or len(pai1) < 4:
+        if self.rng.random() > self.taxa_cruzamento or len(pai1) < 4:
             return list(pai1), list(pai2)
-        p1, p2 = sorted(random.sample(range(1, len(pai1)), 2))
+        p1, p2 = sorted(self.rng.sample(range(1, len(pai1)), 2))
         filho1 = pai1[:p1] + pai2[p1:p2] + pai1[p2:]
         filho2 = pai2[:p1] + pai1[p1:p2] + pai2[p2:]
         return filho1, filho2
 
     def _mutar(self, cromossomo):
         for i in range(len(cromossomo)):
-            if random.random() < self.taxa_mutacao:
+            if self.rng.random() < self.taxa_mutacao:
                 cromossomo[i] = self._gerar_gene_aleatorio()
 
-        # Mutação estrutural ocasional: inverte pequena subsequência (2 a 4 genes)
-        if random.random() < 0.10 and len(cromossomo) >= 4:
-            ini = random.randint(0, len(cromossomo) - 4)
-            tam = random.randint(2, 4)
+        if self.rng.random() < 0.10 and len(cromossomo) >= 4:
+            ini = self.rng.randint(0, len(cromossomo) - 4)
+            tam = self.rng.randint(2, 4)
             cromossomo[ini : ini + tam] = reversed(cromossomo[ini : ini + tam])
         return cromossomo
 
@@ -312,7 +317,6 @@ class Agente_v3:
             avaliados.sort(key=lambda item: item[1], reverse=True)
             self.historico_fitness.append(avaliados[0][1])
 
-            # Elitismo (mantém os 2 melhores)
             nova_populacao = [list(avaliados[0][0]), list(avaliados[1][0])]
 
             while len(nova_populacao) < self.tam_populacao:
@@ -326,13 +330,19 @@ class Agente_v3:
             populacao = nova_populacao
 
         self.melhor_cromossomo = melhor_global
+        self.resetar_estado()
         return melhor_global, melhor_fit_global
 
     def executar_melhor_plano(self, ambiente):
         """
         Executa passo a passo o melhor cromossomo aprendido e retorna o relatório da trajetória.
         """
-        amb = ambiente.clonar()
+        n_grid = getattr(ambiente, "n", self.n)
+        pocos = set(getattr(ambiente, "pocos", set()))
+        wumpus_pos = getattr(ambiente, "wumpus", None)
+        ouro_no_mapa = getattr(ambiente, "ouro", None)
+        wumpus_vivo = bool(getattr(ambiente, "wumpus_vivo", True))
+
         self.resetar_estado()
         trajetoria = [(0, 0)]
         acoes_realizadas = []
@@ -342,43 +352,55 @@ class Agente_v3:
             acoes_realizadas.append(nome)
 
             if gene == ACAO_AVANCAR:
-                if self.avancar():
+                if self.avancar(n_grid, MOVIMENTOS):
                     trajetoria.append((self.x, self.y))
-                    if (self.x, self.y) in amb.pocos or (amb.wumpus_vivo and (self.x, self.y) == amb.wumpus):
-                        return {"sucesso": False, "motivo": "Morreu", "trajetoria": trajetoria, "acoes": acoes_realizadas}
+                    if (self.x, self.y) in pocos or (wumpus_vivo and (self.x, self.y) == wumpus_pos):
+                        return {
+                            "sucesso": False,
+                            "motivo": "Morreu",
+                            "trajetoria": trajetoria,
+                            "acoes": acoes_realizadas,
+                        }
             elif gene == ACAO_ESQUERDA:
                 self.virar_esquerda()
             elif gene == ACAO_DIREITA:
                 self.virar_direita()
             elif gene == ACAO_PEGAR:
-                if not self.tem_ouro and (self.x, self.y) == amb.ouro:
+                if not self.tem_ouro and ouro_no_mapa is not None and (self.x, self.y) == ouro_no_mapa:
                     self.tem_ouro = True
-                    amb.ouro = None
+                    ouro_no_mapa = None
             elif gene == ACAO_ATIRAR and self.flecha:
                 self.flecha = False
                 dx, dy = MOVIMENTOS[self.direcao]
                 fx, fy = self.x + dx, self.y + dy
-                while 0 <= fx < self.n and 0 <= fy < self.n:
-                    if amb.wumpus_vivo and (fx, fy) == amb.wumpus:
-                        amb.wumpus_vivo = False
+                while 0 <= fx < n_grid and 0 <= fy < n_grid:
+                    if wumpus_vivo and (fx, fy) == wumpus_pos:
+                        wumpus_vivo = False
                         break
                     fx += dx
                     fy += dy
 
             if self.tem_ouro and (self.x, self.y) == (0, 0):
-                return {"sucesso": True, "motivo": "Missão cumprida!", "trajetoria": trajetoria, "acoes": acoes_realizadas}
+                return {
+                    "sucesso": True,
+                    "motivo": "Missão cumprida!",
+                    "trajetoria": trajetoria,
+                    "acoes": acoes_realizadas,
+                }
 
-        return {"sucesso": False, "motivo": "Tempo esgotado sem retorno", "trajetoria": trajetoria, "acoes": acoes_realizadas}
+        return {
+            "sucesso": False,
+            "motivo": "Tempo esgotado sem retorno",
+            "trajetoria": trajetoria,
+            "acoes": acoes_realizadas,
+        }
 
 
-# ==================================================
-# EXEMPLO DE EXECUÇÃO (n = 5)
-# ==================================================
 if __name__ == "__main__":
     ambiente = AmbienteWumpus(n=5, prob_poco=0.15, seed=42)
     print(f"Mapa 5x5 | Ouro: {ambiente.ouro} | Wumpus: {ambiente.wumpus} | Poços: {ambiente.pocos}")
 
-    agente = Agente_v3(n=5, tam_populacao=150, geracoes=300)
+    agente = Agente_v3(n=5, tam_populacao=50, geracoes=300)
     _, melhor_fit = agente.treinar(ambiente)
     resultado = agente.executar_melhor_plano(ambiente)
 
