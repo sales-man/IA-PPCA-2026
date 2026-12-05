@@ -12,7 +12,7 @@ Ao longo das atividades avaliativas (Projeto de Desenvolvimento), foram projetad
 
 ---
 
-## 📄 Trabalho Final (Artigo Científico)
+## 📄 Relatorio Final
 
 O relatório da atividade final, contendo a análise descritiva e a discussão dos resultados, encontra-se disponível no caminho:
 
